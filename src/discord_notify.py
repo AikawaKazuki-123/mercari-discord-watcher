@@ -6,12 +6,11 @@ from typing import Any
 
 import requests
 
-from src.mercari import MercariItem
+MERCARI_EMBED_COLOR = 0xFF0211  # Mercari red
+YAHOO_EMBED_COLOR = 0xFFCC00  # Yahoo Auctions gold
 
-DEFAULT_EMBED_COLOR = 0xFF0211  # Mercari red
 
-
-def _parse_color(raw_color: Any) -> int:
+def _parse_color(raw_color: Any, default_color: int) -> int:
     if isinstance(raw_color, int):
         return raw_color
     if isinstance(raw_color, str):
@@ -20,37 +19,81 @@ def _parse_color(raw_color: Any) -> int:
             return int(cleaned, 16)
         except ValueError:
             pass
-    return DEFAULT_EMBED_COLOR
+    return default_color
 
 
 def build_item_embed(
-    item: MercariItem,
+    item: Any,
     rule_name: str,
     jpy_to_twd: float,
     fx_is_live: bool,
     card_image_mode: str = "large",
     embed_color: Any = None,
 ) -> dict[str, Any]:
+    platform = getattr(item, "platform", "mercari")
+    is_yahoo = platform == "yahoo_auctions"
+
     title = item.name if len(item.name) <= 250 else item.name[:247] + "..."
     twd_price = round(item.price_jpy * jpy_to_twd)
-    status_text = "販售中（メルカリShops）" if item.is_shop else "販售中"
-    if not item.is_on_sale:
-        status_text = item.status or "未知"
-
     fx_label = "即時" if fx_is_live else "預設"
+
+    if is_yahoo:
+        default_color = YAHOO_EMBED_COLOR
+        buy_now_jpy = getattr(item, "buy_now_jpy", None)
+        bid_count = int(getattr(item, "bid_count", 0) or 0)
+        is_fixed = bool(getattr(item, "is_fixed_price", False))
+        is_free_ship = bool(getattr(item, "is_free_shipping", False))
+        is_fleamarket = bool(getattr(item, "is_fleamarket", False))
+        is_store = bool(getattr(item, "is_store", False))
+
+        price_label = "💰 直購價格" if is_fixed else "💰 目前出價"
+        price_val = f"**¥{item.price_jpy:,}**"
+        twd_val = f"**NT${twd_price:,}**"
+
+        if buy_now_jpy and buy_now_jpy != item.price_jpy:
+            buy_now_twd = round(buy_now_jpy * jpy_to_twd)
+            price_val += f"\n⚡ 直購 **¥{buy_now_jpy:,}**"
+            twd_val += f"\n(直購約 NT${buy_now_twd:,})"
+
+        tags: list[str] = []
+        if is_fixed:
+            tags.append("直購")
+        else:
+            tags.append(f"競標中（{bid_count} 次出價）")
+        if is_free_ship:
+            tags.append("免運")
+        if is_fleamarket:
+            tags.append("Yahoo!フリマ")
+        elif is_store:
+            tags.append("商店賣家")
+
+        status_text = "・".join(tags)
+        site_footer = "Yahoo!オークション"
+        link_text = f"[點此前往日本 Yahoo 拍賣查看]({item.url})"
+    else:
+        default_color = MERCARI_EMBED_COLOR
+        price_label = "💰 日幣價格"
+        price_val = f"**¥{item.price_jpy:,}**"
+        twd_val = f"**NT${twd_price:,}**"
+        status_text = "販售中（メルカリShops）" if getattr(item, "is_shop", False) else "販售中"
+        if not getattr(item, "is_on_sale", True):
+            status_text = getattr(item, "status", "") or "未知"
+        site_footer = "Mercari JP"
+        link_text = f"[點此前往煤爐查看]({item.url})"
+
     embed: dict[str, Any] = {
         "title": title,
         "url": item.url,
-        "color": _parse_color(embed_color),
+        "color": _parse_color(embed_color, default_color),
         "fields": [
             {
-                "name": "💰 日幣價格",
-                "value": f"**¥{item.price_jpy:,}**",
+                "name": price_label,
+                "value": price_val,
                 "inline": True,
             },
             {
                 "name": "💵 約合台幣",
-                "value": f"**NT${twd_price:,}**",
+                "value": twd_val,
                 "inline": True,
             },
             {
@@ -65,12 +108,12 @@ def build_item_embed(
             },
             {
                 "name": "🔗 商品連結",
-                "value": f"[點此前往煤爐查看]({item.url})",
+                "value": link_text,
                 "inline": False,
             },
         ],
         "footer": {
-            "text": f"Mercari JP • 匯率 1 JPY ≈ {jpy_to_twd:.4f} TWD（{fx_label}） • ID: {item.item_id}"
+            "text": f"{site_footer} • 匯率 1 JPY ≈ {jpy_to_twd:.4f} TWD（{fx_label}） • ID: {item.item_id}"
         },
     }
 
@@ -80,7 +123,7 @@ def build_item_embed(
         else:
             embed["image"] = {"url": item.image_url}
 
-    if item.created_ts > 0:
+    if getattr(item, "created_ts", 0) > 0:
         embed["timestamp"] = datetime.fromtimestamp(
             item.created_ts, tz=timezone.utc
         ).isoformat()
@@ -121,7 +164,7 @@ class DiscordWebhookNotifier:
 
     def send_item(
         self,
-        item: MercariItem,
+        item: Any,
         rule_name: str,
         jpy_to_twd: float,
         fx_is_live: bool,
@@ -136,8 +179,10 @@ class DiscordWebhookNotifier:
             card_image_mode=card_image_mode,
             embed_color=embed_color,
         )
+        platform = getattr(item, "platform", "mercari")
+        username = "日拍監控小幫手" if platform == "yahoo_auctions" else "煤爐監控小幫手"
         payload = {
-            "username": "煤爐監控小幫手",
+            "username": username,
             "embeds": [embed],
         }
         self._post_payload(payload)
@@ -145,14 +190,14 @@ class DiscordWebhookNotifier:
 
     def send_test_message(self) -> None:
         payload = {
-            "username": "煤爐監控小幫手",
+            "username": "日拍／煤爐監控小幫手",
             "embeds": [
                 {
                     "title": "✅ Discord Webhook 連線測試成功！",
-                    "description": "你的煤爐（Mercari JP）監控機器人已經可以正常推播通知到這個頻道了。",
+                    "description": "你的煤爐（Mercari JP）與日本 Yahoo 拍賣監控機器人已經可以正常推播通知到這個頻道了。",
                     "color": 0x2ECC71,
                     "timestamp": datetime.now(tz=timezone.utc).isoformat(),
-                    "footer": {"text": "Mercari Discord Watcher"},
+                    "footer": {"text": "Mercari & Yahoo Auctions Watcher"},
                 }
             ],
         }

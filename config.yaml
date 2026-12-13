@@ -1,5 +1,5 @@
 # ============================================================
-# 煤爐 (Mercari JP) Discord 監控設定檔
+# 煤爐 (Mercari JP) & 日本 Yahoo 拍賣 (ヤフオク) Discord 監控設定檔
 # 修改完存檔即可生效；放上 GitHub 後可直接用網頁編輯此檔案！
 # ============================================================
 
@@ -15,7 +15,7 @@ settings:
   # 每次執行、單一規則最多推播幾筆（避免極端狀況洗版）
   max_notify_per_rule: 10
 
-  # 預設只通知「販售中」商品（排除已售出 / 交易中）
+  # 預設只通知「販售中」商品（煤爐適用，排除已售出 / 交易中）
   only_on_sale: true
 
   # 日幣換台幣的備用匯率（程式會優先抓即時匯率，若匯率 API 暫時連不上才改用這個數字）
@@ -28,26 +28,33 @@ settings:
   request_delay_seconds: 1.5
 
 # ============================================================
-# 監控規則清單（可以自由新增多組）
+# 監控規則清單（支援 site: mercari [預設] 與 site: yahoo_auctions）
 # 支援兩種寫法：
-#   方式 A：填 keyword（關鍵字）+ 選填 price_min / price_max
-#   方式 B：直接貼 url（從日本煤爐網頁篩好分類/成色後複製的搜尋網址）
-#           ※ 貼 url 時，依然可以額外加 price_min / price_max 覆蓋價格條件！
+#   方式 A：填 keyword（關鍵字）+ 選填 price_min / price_max / exclude_keywords
+#   方式 B：直接貼 url（煤爐搜尋網址 或 日本 Yahoo 拍賣搜尋網址）
 # ============================================================
 searches:
+  # --- 煤爐 (Mercari JP) ---
   - name: "遊戯王 レイズムーン デッキ"
+    site: mercari
     enabled: true
     keyword: "レイズムーン デッキ"
     only_on_sale: true
-    # 可視需求打開價格區間或排除字詞：
-    # price_min: 5000
-    # price_max: 20000
-    # exclude_keywords:
-    #   - "確認用"
-    #   - "専用"
 
-  # 範例（想用煤爐搜尋頁網址時，把下面這幾行前面的 # 拿掉即可）：
-  # - name: "煤爐搜尋網址範例"
-  #   enabled: true
-  #   url: "https://jp.mercari.com/search?keyword=..."
-  #   only_on_sale: true
+  - name: "煤爐 しゃどばす"
+    site: mercari
+    enabled: true
+    keyword: "しゃどばす"
+    only_on_sale: true
+
+  - name: "煤爐 シャドバ"
+    site: mercari
+    enabled: true
+    keyword: "シャドバ"
+    only_on_sale: true
+
+  # --- 日本 Yahoo 拍賣 (ヤフオク) ---
+  - name: "日本Yahoo拍賣 レイズムーン"
+    site: yahoo_auctions
+    enabled: true
+    keyword: "レイズムーン"

@@ -11,8 +11,9 @@ import yaml
 
 from src.discord_notify import DiscordWebhookNotifier
 from src.fx import get_jpy_to_twd_rate
-from src.mercari import MercariClient, MercariItem
+from src.mercari import MercariClient
 from src.state import SeenStateStore
+from src.yahoo_auctions import YahooAuctionsClient
 
 
 def _configure_stdio() -> None:
@@ -58,17 +59,33 @@ def _resolve_webhook_url(rule: dict[str, Any], default_webhook: str) -> str:
     return default_webhook
 
 
-def _print_item_preview(item: MercariItem, jpy_to_twd: float) -> None:
+def _detect_site(rule: dict[str, Any]) -> str:
+    explicit = str(rule.get("site") or "").strip().lower()
+    if explicit in ("yahoo", "yahoo_auctions", "yahoo_auction", "yafuoku", "auctions"):
+        return "yahoo_auctions"
+    if explicit in ("mercari", "mercari_jp"):
+        return "mercari"
+    url = str(rule.get("url") or "").lower()
+    if "auctions.yahoo.co.jp" in url:
+        return "yahoo_auctions"
+    return "mercari"
+
+
+def _print_item_preview(item: Any, jpy_to_twd: float) -> None:
     twd = round(item.price_jpy * jpy_to_twd)
-    shop_tag = " [Shops]" if item.is_shop else ""
-    print(f"    - ¥{item.price_jpy:,} (約 NT${twd:,}){shop_tag} | {item.name}")
+    platform = getattr(item, "platform", "mercari")
+    if platform == "yahoo_auctions":
+        tag = " [Yahoo!フリマ]" if getattr(item, "is_fleamarket", False) else " [Yahoo拍賣]"
+    else:
+        tag = " [Shops]" if getattr(item, "is_shop", False) else " [煤爐]"
+    print(f"    - ¥{item.price_jpy:,} (約 NT${twd:,}){tag} | {item.name}")
     print(f"      {item.url}")
 
 
 def main() -> int:
     _configure_stdio()
 
-    parser = argparse.ArgumentParser(description="日本煤爐 (Mercari JP) Discord 監控爬蟲")
+    parser = argparse.ArgumentParser(description="日本煤爐 & Yahoo拍賣 Discord 監控爬蟲")
     parser.add_argument("--config", default="config.yaml", help="設定檔路徑（預設 config.yaml）")
     parser.add_argument(
         "--state", default="state/seen_items.json", help="已通知商品紀錄檔路徑"
@@ -76,7 +93,7 @@ def main() -> int:
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="測試模式：實際爬取煤爐並印出結果，但不發送 Discord 也不修改去重紀錄",
+        help="測試模式：實際爬取並印出結果，但不發送 Discord 也不修改去重紀錄",
     )
     parser.add_argument(
         "--test-webhook",
@@ -132,7 +149,8 @@ def main() -> int:
             )
             return 1
 
-    client = MercariClient()
+    mercari_client = MercariClient()
+    yahoo_client = YahooAuctionsClient()
     state_store = SeenStateStore(Path(args.state))
     notifiers: dict[str, DiscordWebhookNotifier] = {}
 
@@ -142,20 +160,29 @@ def main() -> int:
     for idx, rule in enumerate(enabled_rules):
         rule_name = str(rule.get("name") or f"規則 #{idx + 1}")
         rule_key = str(rule.get("id") or rule_name)
+        site = _detect_site(rule)
+        site_label = "日本 Yahoo 拍賣" if site == "yahoo_auctions" else "煤爐"
 
-        print(f"\n🔍 [{idx + 1}/{len(enabled_rules)}] 檢查規則：{rule_name}")
+        print(f"\n🔍 [{idx + 1}/{len(enabled_rules)}] 檢查規則（{site_label}）：{rule_name}")
         try:
-            items, num_found = client.search(
-                rule=rule,
-                page_size=fetch_limit,
-                default_only_on_sale=default_only_on_sale,
-            )
+            if site == "yahoo_auctions":
+                items, num_found = yahoo_client.search(
+                    rule=rule,
+                    page_size=fetch_limit,
+                    default_only_on_sale=default_only_on_sale,
+                )
+            else:
+                items, num_found = mercari_client.search(
+                    rule=rule,
+                    page_size=fetch_limit,
+                    default_only_on_sale=default_only_on_sale,
+                )
         except Exception as exc:
             failed_rules += 1
             print(f"  ❌ 抓取失敗：{exc}", file=sys.stderr)
             continue
 
-        print(f"  📦 煤爐總計命中約 {num_found:,} 筆，本次取得並通過篩選：{len(items)} 筆")
+        print(f"  📦 {site_label}總計命中約 {num_found:,} 筆，本次取得並通過篩選：{len(items)} 筆")
 
         is_first_run = state_store.is_new_rule(rule_key)
         unseen_items = [it for it in items if not state_store.is_seen(rule_key, it.item_id)]
