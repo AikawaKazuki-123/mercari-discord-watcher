@@ -2,9 +2,9 @@ name: Mercari JP Discord Watcher
 
 on:
   schedule:
-    # 每 10 分鐘執行一次（可自行改為 */5 * * * * 每 5 分鐘，或 */15 * * * * 每 15 分鐘）
-    - cron: "*/10 * * * *"
-  workflow_dispatch: # 允許你在 GitHub 網頁手動按「Run workflow」立即測試
+    # 避開整點與 5/10 分鐘尖峰擁塞（錯峰每 15 分鐘：07、22、37、52 分），降低被 GitHub 排程器丟棄的機率
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch: # 允許手動觸發，也支援外部免費排程器（如 cron-job.org）精準呼叫
 
 permissions:
   contents: write
@@ -37,8 +37,9 @@ jobs:
         run: python -m src.main
 
       - name: Commit updated seen state
+        if: always()
         run: |
-          if [ -n "$(git status --porcelain state/seen_items.json)" ]; then
+          if [ -d .git ] && [ -n "$(git status --porcelain state/seen_items.json)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add state/seen_items.json
