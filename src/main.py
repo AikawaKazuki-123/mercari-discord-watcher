@@ -155,7 +155,8 @@ def main() -> int:
     notifiers: dict[str, DiscordWebhookNotifier] = {}
 
     total_sent = 0
-    failed_rules = 0
+    failed_fetches: list[tuple[str, str]] = []
+    failed_sends: list[tuple[str, str, str]] = []
 
     for idx, rule in enumerate(enabled_rules):
         rule_name = str(rule.get("name") or f"規則 #{idx + 1}")
@@ -178,7 +179,7 @@ def main() -> int:
                     default_only_on_sale=default_only_on_sale,
                 )
         except Exception as exc:
-            failed_rules += 1
+            failed_fetches.append((rule_name, str(exc)))
             print(f"  ❌ 抓取失敗：{exc}", file=sys.stderr)
             continue
 
@@ -227,6 +228,7 @@ def main() -> int:
                     total_sent += 1
                     _print_item_preview(item, jpy_to_twd)
                 except Exception as exc:
+                    failed_sends.append((rule_name, item.item_id, str(exc)))
                     print(f"  ❌ Discord 發送失敗 ({item.item_id})：{exc}", file=sys.stderr)
 
         if idx < len(enabled_rules) - 1 and request_delay > 0:
@@ -234,13 +236,28 @@ def main() -> int:
 
     if not args.dry_run:
         state_store.save()
-        print(f"\n✅ 完成！本次共推播 {total_sent} 筆新商品到 Discord。")
+
+    has_errors = bool(failed_fetches or failed_sends)
+    if has_errors:
+        print("\n⚠️ 本次執行發生部分錯誤摘要：", file=sys.stderr)
+        if failed_fetches:
+            print(f"  - 規則抓取失敗：{len(failed_fetches)}/{len(enabled_rules)} 組", file=sys.stderr)
+            for name, err in failed_fetches:
+                print(f"    • {name}: {err}", file=sys.stderr)
+        if failed_sends:
+            print(f"  - Discord 推播失敗：{len(failed_sends)} 筆", file=sys.stderr)
+            for name, item_id, err in failed_sends:
+                print(f"    • [{name}] {item_id}: {err}", file=sys.stderr)
+
+    if not args.dry_run:
+        if has_errors:
+            print(f"\n⚠️ 已保存成功項目的狀態（本次共成功推播 {total_sent} 筆），因存在錯誤回傳非 0。")
+        else:
+            print(f"\n✅ 完成！本次共推播 {total_sent} 筆新商品到 Discord。")
     else:
         print("\n✅ Dry-run 測試完成！（未發送 Discord，也未寫入 state/seen_items.json）")
 
-    if failed_rules == len(enabled_rules):
-        return 1
-    return 0
+    return 1 if has_errors else 0
 
 
 if __name__ == "__main__":

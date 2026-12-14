@@ -138,29 +138,50 @@ class DiscordWebhookNotifier:
         self.session = requests.Session()
 
     def _post_payload(self, payload: dict[str, Any], max_retries: int = 4) -> None:
+        last_err: Exception | None = None
         for attempt in range(1, max_retries + 1):
-            resp = self.session.post(
-                self.webhook_url,
-                json=payload,
-                timeout=self.timeout,
-            )
+            try:
+                resp = self.session.post(
+                    self.webhook_url,
+                    json=payload,
+                    timeout=self.timeout,
+                )
+            except requests.RequestException as exc:
+                last_err = exc
+                if attempt < max_retries:
+                    time.sleep(min(2**attempt, 15))
+                    continue
+                raise RuntimeError(
+                    f"Discord Webhook 網路請求失敗（已重試 {max_retries} 次）: {last_err}"
+                ) from exc
+
             if resp.status_code in (200, 204):
                 return
             if resp.status_code == 429:
+                last_err = RuntimeError(f"HTTP 429: {resp.text[:200]}")
                 retry_after = 2.0
                 try:
                     retry_after = float(resp.json().get("retry_after", 2.0))
                 except (ValueError, TypeError):
                     pass
-                time.sleep(min(retry_after + 0.3, 15.0))
-                continue
-            if resp.status_code in (500, 502, 503, 504) and attempt < max_retries:
-                time.sleep(2**attempt)
-                continue
+                if attempt < max_retries:
+                    time.sleep(min(retry_after + 0.3, 15.0))
+                    continue
+                break
+            if resp.status_code in (500, 502, 503, 504):
+                last_err = RuntimeError(
+                    f"HTTP {resp.status_code}: {resp.text[:200]}"
+                )
+                if attempt < max_retries:
+                    time.sleep(min(2**attempt, 15))
+                    continue
+                break
             raise RuntimeError(
                 f"Discord Webhook 發送失敗 (HTTP {resp.status_code}): {resp.text[:300]}"
             )
-        raise RuntimeError("Discord Webhook 超過重試次數（持續觸發限流）")
+        raise RuntimeError(
+            f"Discord Webhook 超過重試次數（{max_retries} 次）: {last_err}"
+        )
 
     def send_item(
         self,

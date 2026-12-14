@@ -10,6 +10,7 @@ from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 import requests
 
 YAHOO_SEARCH_URL = "https://auctions.yahoo.co.jp/search/search"
+RETRYABLE_HTTP_STATUSES = (429, 500, 502, 503, 504)
 
 
 @dataclass
@@ -63,7 +64,16 @@ def build_yahoo_search_url(rule: dict[str, Any], page_size: int = 25) -> str:
 
     if rule.get("url"):
         parsed = urlparse(str(rule["url"]).strip())
-        base_url = urlunparse((parsed.scheme or "https", parsed.netloc or "auctions.yahoo.co.jp", parsed.path or "/search/search", "", "", ""))
+        base_url = urlunparse(
+            (
+                parsed.scheme or "https",
+                parsed.netloc or "auctions.yahoo.co.jp",
+                parsed.path or "/search/search",
+                "",
+                "",
+                "",
+            )
+        )
         for k, v in parse_qsl(parsed.query, keep_blank_values=False):
             params[k] = v
 
@@ -84,6 +94,8 @@ def build_yahoo_search_url(rule: dict[str, Any], page_size: int = 25) -> str:
         params["aucminprice"] = str(int(rule["price_min"]))
     if rule.get("price_max") is not None:
         params["aucmaxprice"] = str(int(rule["price_max"]))
+    if rule.get("category_id") is not None and str(rule["category_id"]).strip():
+        params["auccat"] = str(rule["category_id"]).strip()
 
     params.setdefault("exflg", "1")
     params.setdefault("b", "1")
@@ -196,33 +208,45 @@ class YahooAuctionsClient:
         for attempt in range(1, self.max_retries + 1):
             try:
                 resp = self.session.get(url, timeout=self.timeout)
-                if resp.status_code == 200:
-                    data = _extract_next_data(resp.text)
-                    listing = (
-                        data.get("props", {})
-                        .get("pageProps", {})
-                        .get("initialState", {})
-                        .get("search", {})
-                        .get("items", {})
-                        .get("listing", {})
-                    )
-                    raw_items = listing.get("items") or []
-                    num_found = _to_int(listing.get("totalResultsAvailable")) or len(raw_items)
-                    parsed = [_parse_yahoo_item(it) for it in raw_items if isinstance(it, dict)]
-                    filtered = [it for it in parsed if _passes_local_filters(it, rule)]
-                    return filtered, num_found
-
-                if resp.status_code in (429, 500, 502, 503, 504):
-                    last_err = RuntimeError(f"Yahoo 拍賣 HTTP {resp.status_code}")
-                    if attempt < self.max_retries:
-                        time.sleep(2**attempt)
-                        continue
-                else:
-                    raise RuntimeError(f"Yahoo 拍賣 HTTP {resp.status_code}")
-            except (requests.RequestException, json.JSONDecodeError, RuntimeError) as exc:
+            except requests.RequestException as exc:
                 last_err = exc
                 if attempt < self.max_retries:
                     time.sleep(2**attempt)
                     continue
+                break
+
+            if resp.status_code == 200:
+                try:
+                    data = _extract_next_data(resp.text)
+                except json.JSONDecodeError as exc:
+                    last_err = exc
+                    if attempt < self.max_retries:
+                        time.sleep(2**attempt)
+                        continue
+                    break
+
+                listing = (
+                    data.get("props", {})
+                    .get("pageProps", {})
+                    .get("initialState", {})
+                    .get("search", {})
+                    .get("items", {})
+                    .get("listing", {})
+                )
+                raw_items = listing.get("items") or []
+                num_found = _to_int(listing.get("totalResultsAvailable")) or len(raw_items)
+                parsed = [_parse_yahoo_item(it) for it in raw_items if isinstance(it, dict)]
+                filtered = [it for it in parsed if _passes_local_filters(it, rule)]
+                return filtered, num_found
+
+            if resp.status_code in RETRYABLE_HTTP_STATUSES:
+                last_err = RuntimeError(f"Yahoo 拍賣 HTTP {resp.status_code}")
+                if attempt < self.max_retries:
+                    time.sleep(2**attempt)
+                    continue
+                break
+
+            # Non-retryable HTTP status (e.g. 400 / 403 / 404) -> fail fast
+            raise RuntimeError(f"Yahoo 拍賣 HTTP {resp.status_code}")
 
         raise RuntimeError(f"Yahoo 拍賣搜尋失敗（已重試 {self.max_retries} 次）: {last_err}")

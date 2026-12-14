@@ -58,3 +58,5 @@ searches:
     site: yahoo_auctions
     enabled: true
     keyword: "レイズムーン"
+    # 鎖定集換式卡牌分類 (トレーディングカードゲーム)，排除汽車輪框等無關雜訊
+    category_id: 25826
