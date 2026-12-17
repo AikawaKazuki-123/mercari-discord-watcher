@@ -35,12 +35,6 @@ settings:
 # ============================================================
 searches:
   # --- 煤爐 (Mercari JP) ---
-  - name: "遊戯王 レイズムーン デッキ"
-    site: mercari
-    enabled: true
-    keyword: "レイズムーン デッキ"
-    only_on_sale: true
-
   - name: "煤爐 しゃどばす"
     site: mercari
     enabled: true
@@ -53,10 +47,20 @@ searches:
     keyword: "シャドバ"
     only_on_sale: true
 
-  # --- 日本 Yahoo 拍賣 (ヤフオク) ---
-  - name: "日本Yahoo拍賣 レイズムーン"
-    site: yahoo_auctions
+  - name: "煤爐 レイズムーン プレイマット"
+    site: mercari
     enabled: true
-    keyword: "レイズムーン"
-    # 鎖定集換式卡牌分類 (トレーディングカードゲーム)，排除汽車輪框等無關雜訊
-    category_id: 25826
+    keyword: "レイズムーン プレイマット"
+    only_on_sale: true
+
+  - name: "煤爐 ふわんだりぃず プレイマット"
+    site: mercari
+    enabled: true
+    keyword: "ふわんだりぃず プレイマット"
+    only_on_sale: true
+
+  - name: "煤爐 ふわんだりぃず スリーブ"
+    site: mercari
+    enabled: true
+    keyword: "ふわんだりぃず スリーブ"
+    only_on_sale: true
