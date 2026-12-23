@@ -191,6 +191,7 @@ class DiscordWebhookNotifier:
         fx_is_live: bool,
         card_image_mode: str = "large",
         embed_color: Any = None,
+        mention: str | None = None,
     ) -> None:
         embed = build_item_embed(
             item=item,
@@ -202,10 +203,14 @@ class DiscordWebhookNotifier:
         )
         platform = getattr(item, "platform", "mercari")
         username = "日拍監控小幫手" if platform == "yahoo_auctions" else "煤爐監控小幫手"
-        payload = {
+        payload: dict[str, Any] = {
             "username": username,
             "embeds": [embed],
         }
+        mention_text = str(mention).strip() if mention else ""
+        if mention_text:
+            payload["content"] = mention_text
+            payload["allowed_mentions"] = {"parse": ["everyone", "users", "roles"]}
         self._post_payload(payload)
         time.sleep(0.7)
 

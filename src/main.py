@@ -201,6 +201,9 @@ def main() -> int:
             print(f"  ✨ 發現 {len(unseen_items)} 筆新上架商品，本次推播 {len(to_notify)} 筆。")
 
         if args.dry_run:
+            mention_text = str(rule.get("mention") or "").strip()
+            if mention_text and to_notify:
+                print(f"  🔔 此規則推播時會標記：{mention_text}")
             for item in to_notify:
                 _print_item_preview(item, jpy_to_twd)
         else:
@@ -223,6 +226,7 @@ def main() -> int:
                         fx_is_live=fx_is_live,
                         card_image_mode=card_image_mode,
                         embed_color=rule.get("color"),
+                        mention=rule.get("mention"),
                     )
                     state_store.mark_seen(rule_key, item.item_id)
                     total_sent += 1

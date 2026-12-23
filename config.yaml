@@ -58,9 +58,11 @@ searches:
     enabled: true
     keyword: "ふわんだりぃず プレイマット"
     only_on_sale: true
+    mention: "@everyone"
 
   - name: "煤爐 ふわんだりぃず スリーブ"
     site: mercari
     enabled: true
     keyword: "ふわんだりぃず スリーブ"
     only_on_sale: true
+    mention: "@everyone"
